@@ -1,0 +1,94 @@
+pipeline {
+    agent any
+
+    tools {
+        // Ensure these names match your Jenkins Global Tool Configuration (Manage Jenkins -> Tools)
+        jdk 'JDK-21'
+        maven 'Maven-3.9'
+    }
+
+    environment {
+        PROJECT_DIR      = 'java-tomcat-sample-docker'
+        IMAGE_NAME       = 'your-dockerhub-user/java-tomcat-sample'
+        IMAGE_TAG        = "${env.BUILD_NUMBER}"
+        CONTAINER_NAME   = 'java-tomcat-sample-app'
+        DOCKER_CRED_ID   = 'dockerhub-credentials'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build & Test (Java 21)') {
+            steps {
+                dir("${PROJECT_DIR}") {
+                    sh 'java -version'
+                    sh 'mvn clean package'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${PROJECT_DIR}/target/surefire-reports/*.xml"
+                }
+            }
+        }
+
+        stage('Build Docker Image (Tomcat 10.1)') {
+            steps {
+                dir("${PROJECT_DIR}") {
+                    sh """
+                        docker build -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest .
+                    """
+                }
+            }
+        }
+
+        stage('Push Image to Registry') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: "${DOCKER_CRED_ID}",
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
+                )]) {
+                    sh """
+                        echo "\$DOCKER_PASS" | docker login -u "\$DOCKER_USER" --password-stdin
+                        docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                        docker push ${IMAGE_NAME}:latest
+                    """
+                }
+            }
+            post {
+                always {
+                    sh 'docker logout || true'
+                }
+            }
+        }
+
+        stage('Deploy Container') {
+            steps {
+                sh """
+                    docker stop ${CONTAINER_NAME} || true
+                    docker rm ${CONTAINER_NAME} || true
+                    docker run -d \
+                        --name ${CONTAINER_NAME} \
+                        --restart unless-stopped \
+                        -p 8080:8080 \
+                        ${IMAGE_NAME}:${IMAGE_TAG}
+                """
+            }
+        }
+    }
+
+    post {
+        always {
+            // Clean up dangling/old build images on the Jenkins agent
+            sh 'docker image prune -f || true'
+        }
+        success {
+            echo "Deployed ${IMAGE_NAME}:${IMAGE_TAG} successfully on port 8080."
+        }
+    }
+}
