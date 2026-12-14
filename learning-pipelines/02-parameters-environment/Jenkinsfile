@@ -1,0 +1,44 @@
+pipeline {
+    agent any
+
+    parameters {
+        // Jenkins displays these values when the user starts a build.
+        choice(name: 'ENVIRONMENT', choices: ['DEV', 'QA', 'PRODUCTION'], description: 'Deployment environment')
+        string(name: 'APP_VERSION', defaultValue: '1.0.0', description: 'Application version')
+    }
+
+    environment {
+        // Environment values are available to all stages.
+        RELEASE_NAME = "app-${params.APP_VERSION}-${params.ENVIRONMENT.toLowerCase()}"
+        BUILD_WORKSPACE = "${env.WORKSPACE}/release"
+    }
+
+    stages {
+        stage('Prepare Release') {
+            steps {
+                // Parameters are referenced with params.
+                echo "Preparing ${params.APP_VERSION} for ${params.ENVIRONMENT}"
+
+                // Environment variables are referenced with $VARIABLE in shell.
+                sh 'mkdir -p "$BUILD_WORKSPACE"'
+                sh 'echo "$RELEASE_NAME" > "$BUILD_WORKSPACE/release-name.txt"'
+            }
+        }
+
+        stage('Validate Release') {
+            steps {
+                // Jenkins environment values can also be used in Groovy strings.
+                echo "Release name: ${env.RELEASE_NAME}"
+                sh 'grep -q "^app-" "$BUILD_WORKSPACE/release-name.txt"'
+            }
+        }
+
+        stage('Show Build Information') {
+            steps {
+                // Built-in Jenkins variables identify the current run.
+                echo "Build number: ${env.BUILD_NUMBER}"
+                echo "Workspace: ${env.WORKSPACE}"
+            }
+        }
+    }
+}

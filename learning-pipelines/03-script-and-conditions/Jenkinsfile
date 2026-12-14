@@ -1,0 +1,59 @@
+pipeline {
+    agent any
+
+    parameters {
+        choice(name: 'ENVIRONMENT', choices: ['DEV', 'QA', 'PRODUCTION'], description: 'Release environment')
+    }
+
+    stages {
+        stage('Evaluate Release') {
+            steps {
+                // A script block lets the pipeline use Groovy control flow.
+                script {
+                    def environment = params.ENVIRONMENT
+
+                    if (environment == 'PRODUCTION') {
+                        echo 'Production release: apply stricter checks.'
+                    } else {
+                        echo "Non-production release: ${environment}"
+                    }
+
+                    // Store the result for later stages.
+                    env.IS_PRODUCTION = (environment == 'PRODUCTION').toString()
+                    currentBuild.description = "Environment: ${environment}"
+                }
+            }
+        }
+
+        stage('Run Standard Checks') {
+            steps {
+                echo 'Running standard checks for every environment.'
+            }
+        }
+
+        stage('Run Production Checks') {
+            // Declarative when controls whether this stage executes.
+            when {
+                expression {
+                    return env.IS_PRODUCTION == 'true'
+                }
+            }
+
+            steps {
+                echo 'Running production-only security and approval checks.'
+            }
+        }
+
+        stage('Summarize Decision') {
+            steps {
+                script {
+                    if (env.IS_PRODUCTION == 'true') {
+                        echo 'Decision: production release path selected.'
+                    } else {
+                        echo 'Decision: standard release path selected.'
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,31 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Check Application Health') {
+            steps {
+                // Remove the marker from an earlier run.
+                sh 'rm -f health-check-ready'
+
+                // Try the block up to two times.
+                retry(2) {
+                    sh '''
+                        if [ ! -f health-check-ready ]; then
+                            echo "Service is temporarily unavailable..."
+                            touch health-check-ready
+                            exit 1
+                        fi
+
+                        echo "Service health check passed."
+                    '''
+                }
+            }
+        }
+
+        stage('Continue Deployment') {
+            steps {
+                echo 'Health check succeeded; deployment can continue.'
+            }
+        }
+    }
+}

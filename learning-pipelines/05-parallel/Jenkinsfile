@@ -1,0 +1,42 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Parallel Quality Gates') {
+            // Stop other parallel branches after one branch fails.
+            failFast true
+
+            parallel {
+                stage('Unit Tests') {
+                    steps {
+                        echo 'Running unit tests...'
+                        sh 'sleep 2'
+                        echo 'Unit tests passed.'
+                    }
+                }
+
+                stage('Security Scan') {
+                    steps {
+                        echo 'Running security scan...'
+                        sh 'sleep 3'
+                        echo 'Security scan passed.'
+                    }
+                }
+
+                stage('Style Check') {
+                    steps {
+                        echo 'Running style check...'
+                        sh 'sleep 1'
+                        echo 'Style check passed.'
+                    }
+                }
+            }
+        }
+
+        stage('Publish Result') {
+            steps {
+                echo 'All quality gates completed successfully.'
+            }
+        }
+    }
+}

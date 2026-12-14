@@ -1,0 +1,33 @@
+pipeline {
+    agent any
+
+    options {
+        // Stop the complete pipeline after ten minutes.
+        timeout(time: 10, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Pipeline Timeout Example') {
+            steps {
+                echo 'This stage is protected by the pipeline-level timeout.'
+            }
+        }
+
+        stage('Bounded Health Check') {
+            steps {
+                // Stop this block if it does not finish within one minute.
+                timeout(time: 1, unit: 'MINUTES') {
+                    echo 'Starting a bounded health check...'
+                    sh 'sleep 2'
+                    echo 'Health check completed within the limit.'
+                }
+            }
+        }
+
+        stage('Continue After Check') {
+            steps {
+                echo 'The bounded check completed successfully.'
+            }
+        }
+    }
+}

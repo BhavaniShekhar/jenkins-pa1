@@ -1,0 +1,77 @@
+pipeline {
+    agent any
+
+    parameters {
+        choice(name: 'ENVIRONMENT', choices: ['DEV', 'QA', 'PRODUCTION'], description: 'Deployment environment')
+        booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Enable deployment approval')
+    }
+
+    stages {
+        stage('Build Release') {
+            steps {
+                sh 'echo "release package" > release-package.txt'
+                echo 'Release package created.'
+            }
+        }
+
+        stage('Deployment Approval') {
+            // Skip the approval stage unless deployment is enabled.
+            when {
+                expression {
+                    return params.DEPLOY
+                }
+            }
+
+            steps {
+                // Pause and wait for an authorized Jenkins user.
+                input(
+                    message: "Approve deployment to ${params.ENVIRONMENT}?",
+                    ok: 'Approve Deployment'
+                )
+
+                echo "Deployment to ${params.ENVIRONMENT} approved."
+            }
+        }
+
+        stage('Deploy Application') {
+            when {
+                expression {
+                    return params.DEPLOY
+                }
+            }
+
+            steps {
+                echo "Deploying release to ${params.ENVIRONMENT}..."
+                sh 'cat release-package.txt'
+            }
+        }
+    }
+
+    post {
+        // Runs after every pipeline result.
+        always {
+            echo 'Pipeline summary: all post actions completed.'
+        }
+
+        // Runs only after a successful pipeline.
+        success {
+            echo 'Pipeline succeeded.'
+        }
+
+        // Runs only after a failed pipeline.
+        failure {
+            echo 'Pipeline failed. Review the console output.'
+        }
+
+        // Runs when a user stops or aborts the pipeline.
+        aborted {
+            echo 'Pipeline was aborted.'
+        }
+
+        // Runs after the other post conditions, including failure.
+        cleanup {
+            sh 'rm -f release-package.txt'
+            echo 'Temporary release file removed.'
+        }
+    }
+}

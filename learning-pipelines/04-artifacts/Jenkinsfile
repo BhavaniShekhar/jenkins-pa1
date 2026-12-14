@@ -1,0 +1,37 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Create Release Files') {
+            steps {
+                // Create a directory and write a release manifest.
+                sh 'mkdir -p release'
+                writeFile(
+                    file: 'release/manifest.txt',
+                    text: "Build=${env.BUILD_NUMBER}\nBuild ID=${env.BUILD_ID}\n"
+                )
+
+                // Create a second file to demonstrate artifact patterns.
+                sh 'echo "application package" > release/application.txt'
+            }
+        }
+
+        stage('Review Release Files') {
+            steps {
+                // Display the files in the Jenkins console.
+                sh 'cat release/manifest.txt'
+                sh 'cat release/application.txt'
+            }
+        }
+
+        stage('Archive Release Files') {
+            steps {
+                // Archive matching files and calculate fingerprints.
+                archiveArtifacts(
+                    artifacts: 'release/*.txt',
+                    fingerprint: true
+                )
+            }
+        }
+    }
+}

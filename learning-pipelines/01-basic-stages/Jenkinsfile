@@ -1,0 +1,40 @@
+pipeline {
+    // Run on any Jenkins agent that has a POSIX shell.
+    agent any
+
+    stages {
+        // A stage represents one visible phase in the Jenkins Stage View.
+        stage('Checkout Source') {
+            steps {
+                // A shell step executes commands on the Jenkins agent.
+                sh 'echo "Downloading application source..."'
+                sh 'echo "Source checkout completed."'
+            }
+        }
+
+        stage('Build Application') {
+            steps {
+                // Multiple shell steps run in order inside this stage.
+                sh 'mkdir -p build'
+                sh 'echo "Application package" > build/application.txt'
+                sh 'cat build/application.txt'
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                // The next stage starts only when this command succeeds.
+                sh 'grep -q "Application package" build/application.txt'
+                echo 'Tests passed.'
+            }
+        }
+
+        stage('Package Release') {
+            steps {
+                // The archive command creates a release package for the example.
+                sh 'tar -czf application.tar.gz build'
+                echo 'Release package created.'
+            }
+        }
+    }
+}
