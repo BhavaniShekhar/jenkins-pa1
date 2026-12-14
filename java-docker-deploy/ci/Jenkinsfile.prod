@@ -1,0 +1,124 @@
+pipeline {
+    agent any
+
+    parameters {
+        // Supply the immutable QA tag that must be promoted to production.
+        string(name: 'QA_IMAGE_TAG', defaultValue: '', description: 'QA image tag, for example 42-a1b2c3d')
+    }
+
+    environment {
+        // Set the Docker Hub repository and the Trivy scanner image.
+        DOCKER_REPOSITORY = 'your-dockerhub-user/java-tomcat-sample'
+        DOCKER_CRED_ID    = 'dockerhub-credentials'
+        TRIVY_IMAGE       = 'aquasec/trivy:0.58.1'
+        SOURCE_IMAGE      = "${DOCKER_REPOSITORY}:${params.QA_IMAGE_TAG}"
+        PROD_IMAGE        = "${DOCKER_REPOSITORY}:prod-${params.QA_IMAGE_TAG}"
+    }
+
+    stages {
+        // Retrieve the production Jenkinsfile and validate the promotion input.
+        stage('Checkout and Validate') {
+            steps {
+                // Checkout the source revision containing this production pipeline.
+                checkout scm
+
+                // Reject an empty QA tag before any Docker or registry operation.
+                script {
+                    if (!params.QA_IMAGE_TAG?.trim()) {
+                        error('QA_IMAGE_TAG is required')
+                    }
+                }
+            }
+        }
+
+        // Authenticate, pull the immutable QA image, and scan it with Trivy.
+        stage('Pull and Scan QA Image') {
+            steps {
+                // Load Docker Hub credentials from Jenkins without exposing them in logs.
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${DOCKER_CRED_ID}",
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    // Log in to Docker Hub so the QA image can be pulled.
+                    sh """
+                        echo "\$DOCKER_PASS" |
+                            docker login -u "\$DOCKER_USER" --password-stdin
+                    """
+
+                    // Pull the exact immutable QA image selected for promotion.
+                    sh "docker pull ${SOURCE_IMAGE}"
+
+                    // Pull the pinned Trivy scanner image before running the scan.
+                    sh "docker pull ${TRIVY_IMAGE}"
+
+                    // Scan HIGH and CRITICAL vulnerabilities and fail the build when found.
+                    sh """
+                        docker run --rm \
+                            -v /var/run/docker.sock:/var/run/docker.sock \
+                            -v trivy-cache:/root/.cache/trivy \
+                            ${TRIVY_IMAGE} image \
+                            --exit-code 1 \
+                            --severity HIGH,CRITICAL \
+                            --format json \
+                            ${SOURCE_IMAGE} > trivy-results.json
+                    """
+                }
+            }
+            post {
+                always {
+                    // Preserve the machine-readable Trivy report for audit evidence.
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'trivy-results.json'
+
+                    // Remove the Docker Hub login from the Jenkins agent.
+                    sh 'docker logout || true'
+                }
+            }
+        }
+
+        // Promote the already-scanned image only after Trivy succeeds.
+        stage('Promote to Production') {
+            steps {
+                // Load credentials again because the scan stage logged out.
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${DOCKER_CRED_ID}",
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    // Authenticate for the production image push.
+                    sh """
+                        echo "\$DOCKER_PASS" |
+                            docker login -u "\$DOCKER_USER" --password-stdin
+                    """
+
+                    // Tag the exact scanned QA image with a production tag.
+                    sh "docker tag ${SOURCE_IMAGE} ${PROD_IMAGE}"
+
+                    // Push only the immutable production tag.
+                    sh "docker push ${PROD_IMAGE}"
+                }
+            }
+            post {
+                always {
+                    // Remove the Docker Hub login after the promotion attempt.
+                    sh 'docker logout || true'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Remove only images created or pulled by this production build.
+            sh "docker rmi ${SOURCE_IMAGE} ${PROD_IMAGE} || true"
+        }
+        success {
+            // Report the exact production image that passed the security gate.
+            echo "Promoted secure image ${PROD_IMAGE} to Docker Hub."
+        }
+    }
+}

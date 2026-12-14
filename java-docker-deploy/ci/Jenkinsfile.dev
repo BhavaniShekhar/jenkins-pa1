@@ -1,0 +1,83 @@
+pipeline {
+    agent any
+
+    // Use the JDK and Maven installations configured in Jenkins Tools.
+    tools {
+        jdk 'JDK-21'
+        maven 'Maven-3.9'
+    }
+
+    environment {
+        // Keep developer images local and distinguish them by Jenkins build number.
+        IMAGE_NAME = 'java-tomcat-sample'
+        IMAGE_TAG  = "dev-${env.BUILD_NUMBER}"
+    }
+
+    stages {
+        // Retrieve the source code and Jenkinsfile from the configured SCM.
+        stage('Checkout') {
+            steps {
+                // Checkout the branch configured on this developer Jenkins job.
+                checkout scm
+            }
+        }
+
+        // Compile the application and run its unit tests.
+        stage('Build and Test') {
+            steps {
+                // Package the WAR and execute Maven test phases.
+                sh 'mvn clean package'
+            }
+            post {
+                always {
+                    // Publish test results even if one or more tests fail.
+                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        // Build a local Docker image for developer verification.
+        stage('Build Developer Docker Image') {
+            steps {
+                // Create a build-specific local image without contacting Docker Hub.
+                sh "docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ."
+            }
+        }
+
+        // Start the developer image and verify that the application responds.
+        stage('Smoke Test Developer Container') {
+            steps {
+                // Remove a previous developer container before starting a fresh one.
+                sh 'docker rm -f java-app-dev || true'
+
+                // Run the locally built image on a developer-only host port.
+                sh """
+                    docker run -d \
+                        --name java-app-dev \
+                        -p 8081:8080 \
+                        ${IMAGE_NAME}:${IMAGE_TAG}
+                """
+
+                // Wait briefly and verify that the application endpoint responds.
+                sh """
+                    sleep 10
+                    curl --fail --retry 5 --retry-delay 3 http://localhost:8081/
+                """
+            }
+        }
+    }
+
+    post {
+        always {
+            // Stop and remove the temporary developer container.
+            sh 'docker rm -f java-app-dev || true'
+
+            // Remove only this build's local image.
+            sh "docker rmi ${IMAGE_NAME}:${IMAGE_TAG} || true"
+        }
+        success {
+            // Report successful local developer validation.
+            echo "Developer image ${IMAGE_NAME}:${IMAGE_TAG} passed smoke testing."
+        }
+    }
+}

@@ -1,0 +1,100 @@
+pipeline {
+    agent any
+
+    // Use the JDK and Maven installations configured in Jenkins Tools.
+    tools {
+        jdk 'JDK-21'
+        maven 'Maven-3.9'
+    }
+
+    environment {
+        // Set the Docker Hub repository and the Jenkins build number.
+        DOCKER_REPOSITORY = 'your-dockerhub-user/java-tomcat-sample'
+        IMAGE_TAG         = "${env.BUILD_NUMBER}"
+        DOCKER_CRED_ID    = 'dockerhub-credentials'
+    }
+
+    stages {
+        // Retrieve the source code and Jenkinsfile from the configured SCM.
+        stage('Checkout') {
+            steps {
+                // Checkout the QA branch configured on this Jenkins job.
+                checkout scm
+
+                // Add the short Git commit SHA to make the QA image tag immutable.
+                script {
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${env.GIT_COMMIT.take(7)}"
+                }
+            }
+        }
+
+        // Compile the application and run its unit tests.
+        stage('Build and Test') {
+            steps {
+                // Package the WAR and execute Maven test phases.
+                sh 'mvn clean package'
+            }
+            post {
+                always {
+                    // Publish test results even if one or more tests fail.
+                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        // Build the QA image with both an immutable tag and a QA latest tag.
+        stage('Build QA Docker Image') {
+            steps {
+                // Build the image only after Maven tests have passed.
+                sh """
+                    docker build \
+                        -t ${DOCKER_REPOSITORY}:${IMAGE_TAG} \
+                        -t ${DOCKER_REPOSITORY}:qa-latest .
+                """
+            }
+        }
+
+        // Authenticate to Docker Hub and publish the QA image.
+        stage('Push QA Image to Docker Hub') {
+            steps {
+                // Load Docker Hub credentials from Jenkins without exposing them in logs.
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${DOCKER_CRED_ID}",
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    // Log in to Docker Hub using the credential values.
+                    sh """
+                        echo "\$DOCKER_PASS" |
+                            docker login -u "\$DOCKER_USER" --password-stdin
+                    """
+
+                    // Push the immutable build-and-commit tag.
+                    sh "docker push ${DOCKER_REPOSITORY}:${IMAGE_TAG}"
+
+                    // Update the QA latest tag after the immutable tag succeeds.
+                    sh "docker push ${DOCKER_REPOSITORY}:qa-latest"
+                }
+            }
+            post {
+                always {
+                    // Remove the Docker Hub login from the Jenkins agent.
+                    sh 'docker logout || true'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Remove the immutable image created by this QA build.
+            sh "docker rmi ${DOCKER_REPOSITORY}:${IMAGE_TAG} || true"
+        }
+        success {
+            // Report the exact QA image published to Docker Hub.
+            echo "Published ${DOCKER_REPOSITORY}:${IMAGE_TAG} to Docker Hub."
+        }
+    }
+}
