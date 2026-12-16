@@ -1,0 +1,44 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        TRIVY_IMAGE = 'aquasec/trivy:0.77.0'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+
+        stage('Trivy filesystem scan') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        -v "$WORKSPACE:/workspace" \
+                        -w /workspace \
+                        "$TRIVY_IMAGE" \
+                        fs \
+                        --scanners vuln,misconfig \
+                        --severity HIGH,CRITICAL \
+                        --ignore-unfixed \
+                        --exit-code 1 \
+                        --format json \
+                        --output trivy-report.json \
+                        .
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'trivy-report.json'
+                }
+            }
+        }
+    }
+}

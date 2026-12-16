@@ -1,0 +1,41 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        GITLEAKS_IMAGE = 'ghcr.io/gitleaks/gitleaks:v8.30.1'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+
+        stage('Gitleaks history scan') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        -v "$WORKSPACE:/workspace" \
+                        -w /workspace \
+                        "$GITLEAKS_IMAGE" \
+                        git \
+                        --redact \
+                        --report-format json \
+                        --report-path /workspace/gitleaks-report.json \
+                        /workspace
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'gitleaks-report.json'
+                }
+            }
+        }
+    }
+}

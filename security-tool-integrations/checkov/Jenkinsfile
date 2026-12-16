@@ -1,0 +1,39 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        CHECKOV_IMAGE = 'bridgecrew/checkov:3.4.15'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+
+        stage('Checkov Terraform scan') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        -v "$WORKSPACE:/workspace" \
+                        "$CHECKOV_IMAGE" \
+                        --directory /workspace \
+                        --framework terraform \
+                        --output cli,json \
+                        --output-file-path console,/workspace/checkov-report.json
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'checkov-report.json'
+                }
+            }
+        }
+    }
+}
