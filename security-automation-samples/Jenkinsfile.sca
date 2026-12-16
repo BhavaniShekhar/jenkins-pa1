@@ -1,0 +1,49 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build and Unit Test') {
+            steps {
+                dir('security-automation-samples') {
+                    sh 'mvn -B clean verify'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'security-automation-samples/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('SCA - OWASP Dependency-Check') {
+            steps {
+                dir('security-automation-samples') {
+                    sh '''
+                        mvn -B org.owasp:dependency-check-maven:12.1.0:check \
+                          -DfailBuildOnCVSS=7 \
+                          -Dformats=HTML,JSON
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts allowEmptyArchive: true,
+                artifacts: 'security-automation-samples/target/dependency-check-report.html,security-automation-samples/target/dependency-check-report.json,security-automation-samples/target/surefire-reports/*.xml'
+        }
+    }
+}

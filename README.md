@@ -10,6 +10,7 @@ ls -lrt
 
 My Jenkins learnings posted on my blog
 
+- [Security automation samples (SAST, DAST, and SCA)](./security-automation-samples/README.md)
 - [Jenkins Installation on Linux](https://devopshunter.blogspot.com/2019/08/jenkins-installation-on.html)
 - [Jenkins Installation on Windows](https://devopshunter.blogspot.com/2022/06/jenkins-installation-on-windows.html)
 - [Manage Jenkins](https://devopshunter.blogspot.com/2023/01/manage-jenkins.html)

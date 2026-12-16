@@ -1,0 +1,52 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build and Unit Test') {
+            steps {
+                dir('security-automation-samples') {
+                    sh 'mvn -B clean verify'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'security-automation-samples/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('SAST - Semgrep') {
+            steps {
+                dir('security-automation-samples') {
+                    sh '''
+                        docker run --rm \
+                          -v "$PWD:/src" \
+                          -w /src \
+                          semgrep/semgrep:1.100.0 \
+                          semgrep scan --config p/java --error \
+                            --json --output semgrep-report.json src/main/java
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts allowEmptyArchive: true,
+                artifacts: 'security-automation-samples/semgrep-report.json,security-automation-samples/target/surefire-reports/*.xml'
+        }
+    }
+}

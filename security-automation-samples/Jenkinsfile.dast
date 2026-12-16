@@ -1,0 +1,61 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build and Unit Test') {
+            steps {
+                dir('security-automation-samples') {
+                    sh 'mvn -B clean package'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                        testResults: 'security-automation-samples/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('DAST - OWASP ZAP Baseline') {
+            steps {
+                dir('security-automation-samples') {
+                    sh '''
+                        set -eu
+                        java -jar target/security-automation-sample.jar > app.log 2>&1 &
+                        APP_PID=$!
+                        trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+
+                        curl --fail --silent --show-error \
+                          --retry 20 --retry-connrefused --retry-delay 2 \
+                          http://127.0.0.1:8080/health
+
+                        docker run --rm --network host \
+                          -v "$PWD:/zap/wrk:rw" \
+                          -w /zap/wrk \
+                          zaproxy/zap-stable:2.16.1 \
+                          zap-baseline.py -t http://127.0.0.1:8080 \
+                            -m 2 -I -r zap-report.html -J zap-report.json
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts allowEmptyArchive: true,
+                artifacts: 'security-automation-samples/zap-report.html,security-automation-samples/zap-report.json,security-automation-samples/app.log,security-automation-samples/target/surefire-reports/*.xml'
+        }
+    }
+}
